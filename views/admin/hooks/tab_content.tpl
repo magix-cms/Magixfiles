@@ -35,8 +35,14 @@
                         </div>
                     </div>
 
-                    {* Fichier Source *}
-                    <div class="bg-light p-4 rounded border mb-4">
+                    {* Info fichier courant (affiché uniquement en mode édition) *}
+                    <div id="mf_current_file_info" class="alert alert-light border d-none mb-4">
+                        <i class="bi bi-file-earmark-check text-primary me-2"></i>
+                        <strong>Fichier actuel :</strong> <span id="mf_current_file_name" class="font-monospace"></span>
+                    </div>
+
+                    {* Fichier Source (affiché uniquement en mode ajout) *}
+                    <div id="mf_file_upload_block" class="bg-light p-4 rounded border mb-4">
                         <label class="form-label fw-bold"><i class="bi bi-file-earmark-arrow-up me-2"></i>Fichier source</label>
                         <input class="form-control form-control-lg" type="file" name="file" id="mf_file_input" accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.ppt,.pptx,.odt,.ods,.zip,.mp3,.wav,.ogg">
                         <div class="form-text text-muted mt-2">
@@ -97,33 +103,70 @@
                     'file_item'
                 );
 
-                // Surcharge de addItem pour vider les champs
+                // Surcharge de addItem pour repasser en mode upload
                 const originalAddItem = window.mfApp.addItem.bind(window.mfApp);
                 window.mfApp.addItem = function() {
                     originalAddItem();
+                    document.getElementById('mf_id_file_item').value = '0';
                     document.getElementById('mf_file_input').value = '';
                     document.getElementById('mf_file_title').value = '';
+                    document.getElementById('mf_vis_private').checked = true;
+
+                    document.getElementById('mf_file_upload_block').classList.remove('d-none');
+                    document.getElementById('mf_current_file_info').classList.add('d-none');
+
+                    document.getElementById('mf_form_title').innerHTML = '<i class="bi bi-cloud-arrow-up me-2"></i>Uploader un fichier (Document ou Audio)';
+                    document.getElementById('mf_btn_save').innerHTML = '<i class="bi bi-cloud-upload me-2"></i> Transférer';
                 };
 
-                // Surcharge de save() pour gérer l'upload et cibler l'action "upload"
+                // Édition des métadonnées (visibilité + titre) directement depuis l'objet JSON de ajax-table.tpl
+                window.mfApp.editItem = function(item) {
+                    if (!item || !item.id_file_item) {
+                        MagixToast.error("Impossible de récupérer les données du fichier.");
+                        return;
+                    }
+
+                    originalAddItem();
+
+                    document.getElementById('mf_id_file_item').value = item.id_file_item;
+                    document.getElementById('mf_file_title').value = item.title_file || '';
+
+                    const rawVis = item.visibility_raw || item.visibility_file || 'private';
+                    const visRadio = document.getElementById('mf_vis_' + rawVis);
+                    if (visRadio) {
+                        visRadio.checked = true;
+                    }
+
+                    document.getElementById('mf_file_upload_block').classList.add('d-none');
+                    document.getElementById('mf_current_file_name').textContent = item.file_name || '';
+                    document.getElementById('mf_current_file_info').classList.remove('d-none');
+
+                    document.getElementById('mf_form_title').innerHTML = '<i class="bi bi-pencil-square me-2"></i>Modifier le fichier';
+                    document.getElementById('mf_btn_save').innerHTML = '<i class="bi bi-save me-2"></i> Enregistrer';
+                };
+
+                // Surcharge de save() pour gérer à la fois l'upload et la mise à jour
                 window.mfApp.save = function() {
                     const formElement = document.getElementById('mf_form_element');
                     const fileInput = document.getElementById('mf_file_input');
+                    const idFile = parseInt(document.getElementById('mf_id_file_item').value, 10) || 0;
+                    const isEdit = idFile > 0;
 
-                    if (!fileInput.files.length) {
-                        MagixToast.error("Veuillez sélectionner un fichier à transférer.");
-                        return;
+                    if (!isEdit) {
+                        if (!fileInput.files.length) {
+                            MagixToast.error("Veuillez sélectionner un fichier à transférer.");
+                            return;
+                        }
+
+                        // Vérification stricte du poids du fichier côté client (200 Mo)
+                        const maxFileSize = 200 * 1024 * 1024;
+                        if (fileInput.files[0].size > maxFileSize) {
+                            MagixToast.error("Le fichier est trop volumineux. La limite est de 200 Mo.");
+                            fileInput.value = '';
+                            return;
+                        }
                     }
 
-                    // Vérification stricte du poids du fichier côté client (200 Mo)
-                    const maxFileSize = 200 * 1024 * 1024;
-                    if (fileInput.files[0].size > maxFileSize) {
-                        MagixToast.error("Le fichier est trop volumineux. La limite est de 200 Mo.");
-                        fileInput.value = '';
-                        return;
-                    }
-
-                    // UI : Activation du loader
                     const btnSave = document.getElementById('mf_btn_save');
                     const btnCancel = document.getElementById('mf_btn_cancel');
                     const loader = document.getElementById('mf_loading_indicator');
@@ -139,22 +182,24 @@
                     formData.append('module_mf', this.container.dataset.module);
                     formData.append('id_module', this.container.dataset.id);
 
-                    fetch(`index.php?controller=${this.controllerName}&action=upload`, {
+                    const endpoint = isEdit ? 'update' : 'upload';
+
+                    fetch(`index.php?controller=${this.controllerName}&action=${endpoint}`, {
                         method: 'POST',
                         body: formData
                     })
                         .then(res => res.json())
                         .then(data => {
                             if (data.status || data.success) {
-                                MagixToast.success(data.message || 'Fichier uploadé avec succès.');
+                                MagixToast.success(data.message || (isEdit ? 'Fichier mis à jour avec succès.' : 'Fichier uploadé avec succès.'));
                                 this.showList();
                                 this.loadList();
                             } else {
                                 MagixToast.error(data.message || 'Erreur lors de la sauvegarde.');
                             }
                         })
-                        .catch(error => {
-                            MagixToast.error("Une erreur réseau est survenue lors de l'upload.");
+                        .catch(() => {
+                            MagixToast.error("Une erreur réseau est survenue lors de l'opération.");
                         })
                         .finally(() => {
                             btnSave.disabled = false;

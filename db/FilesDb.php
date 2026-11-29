@@ -93,4 +93,15 @@ class FilesDb extends BaseDb
         $qb->delete('mc_files_item')->where('id_file_item = :id', ['id' => $idFile]);
         return $this->executeDelete($qb);
     }
+    /**
+     * Met à jour les métadonnées d'un fichier (titre, visibilité).
+     */
+    public function updateFile(int $idFile, array $data): bool
+    {
+        $qb = new QueryBuilder();
+        $qb->update('mc_files_item', $data)
+            ->where('id_file_item = :id', ['id' => $idFile]);
+
+        return $this->executeUpdate($qb);
+    }
 }

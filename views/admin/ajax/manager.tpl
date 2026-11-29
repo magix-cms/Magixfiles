@@ -15,6 +15,7 @@
     id_key="id_file_item"
     columns=$ajax_columns
     sortable=true
+    edit_action="mfApp.editItem"
     delete_action="mfApp.deleteItem"
     empty_msg="Aucun fichier n'a été lié à cet élément."}
 </div>

@@ -52,6 +52,50 @@ class BackendController extends BaseController
         $this->view->display('index.tpl');
     }
 
+    public function update(): void
+    {
+        if (ob_get_length()) ob_clean();
+
+        if (!Request::isMethod('POST')) {
+            $this->jsonResponse(false, 'Méthode non autorisée.');
+        }
+
+        $token = Request::isPost('hashtoken') ? $_POST['hashtoken'] : '';
+        if (!$this->session->validateToken($token)) {
+            $this->jsonResponse(false, 'Session expirée.');
+        }
+
+        $idFile      = (int)($_POST['id_file_item'] ?? 0);
+        $visibility  = FormTool::simpleClean($_POST['file_visibility'] ?? '');
+        $customTitle = FormTool::simpleClean($_POST['file_title'] ?? '');
+
+        if ($idFile <= 0) {
+            $this->jsonResponse(false, 'Identifiant de fichier invalide.');
+        }
+
+        if (!in_array($visibility, ['public', 'private', 'draft'], true)) {
+            $this->jsonResponse(false, 'Niveau de visibilité invalide.');
+        }
+
+        $db = new FilesDb();
+        $file = $db->getFileById($idFile);
+
+        if (!$file) {
+            $this->jsonResponse(false, 'Fichier introuvable.');
+        }
+
+        $updateData = [
+            'visibility_file' => $visibility,
+            'title_file'      => !empty($customTitle) ? $customTitle : $file['title_file']
+        ];
+
+        if ($db->updateFile($idFile, $updateData)) {
+            CacheManager::clearFrontend('magixfiles');
+            $this->jsonResponse(true, 'Fichier mis à jour avec succès.');
+        }
+
+        $this->jsonResponse(false, 'Erreur lors de la mise à jour du fichier.');
+    }
     // ==========================================
     // MÉTHODES DU WIDGET (AJAX)
     // ==========================================
@@ -76,11 +120,15 @@ class BackendController extends BaseController
             $f['file_ext_badge'] = strtoupper($f['file_ext']);
             $f['file_size_human'] = $this->formatBytes((int)$f['file_size']);
 
-            // On traduit "public", "private" ou "draft" via le fichier .conf
+            // On conserve la valeur brute ('public', 'private', 'draft') pour le formulaire d'édition
             $rawVis = $f['visibility_file'];
+            $f['visibility_raw'] = $rawVis;
+
+            // On traduit "public", "private" ou "draft" via le fichier .conf
             $translatedVis = $this->view->getConfigVars($rawVis);
             $f['visibility_file'] = $translatedVis ? $translatedVis : ucfirst($rawVis);
         }
+        unset($f);
 
         // 2. Traduction des Titres des Colonnes (En-têtes du tableau)
         // On récupère la traduction, et on laisse un "Fallback" en français au cas où le .conf n'existe pas
