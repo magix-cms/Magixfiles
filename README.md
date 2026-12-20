@@ -1,11 +1,11 @@
-# MagixFiles - Gestionnaire de Documents & Audio pour Magix CMS 4
+# Magixfiles - Gestionnaire de Documents & Audio pour Magix CMS 4
 
-[![Release](https://img.shields.io/github/release/magix-cms/MagixFiles.svg)](https://github.com/magix-cms/MagixFiles/releases/latest)
-[![License](https://img.shields.io/github/license/magix-cms/MagixFiles.svg)](LICENSE)
+[![Release](https://img.shields.io/github/release/magix-cms/Magixfiles.svg)](https://github.com/magix-cms/Magixfiles/releases/latest)
+[![License](https://img.shields.io/github/license/magix-cms/Magixfiles.svg)](LICENSE)
 [![PHP Version](https://img.shields.io/badge/php-%3E%3D%208.2-blue.svg)](https://php.net/)
 [![Magix CMS](https://img.shields.io/badge/Magix%20CMS-4.x-success.svg)](https://www.magix-cms.com/)
 
-MagixFiles est un gestionnaire de fichiers avancé pour Magix CMS 4. Il permet d'attacher des documents (PDF, Word, Excel, ZIP) et des fichiers audio (MP3, WAV, OGG) à n'importe quel module natif du cœur (Produits, Pages, Actualités, Catégories, À propos).
+Magixfiles est un gestionnaire de fichiers avancé pour Magix CMS 4. Il permet d'attacher des documents (PDF, Word, Excel, ZIP) et des fichiers audio (MP3, WAV, OGG) à n'importe quel module natif du cœur (Produits, Pages, Actualités, Catégories, À propos).
 
 Il intègre un système de restriction d'accès puissant pour vendre des fichiers numériques via `Magixcartpay`.
 
@@ -19,7 +19,7 @@ Il intègre un système de restriction d'accès puissant pour vendre des fichier
 
 ## 📦 Installation
 
-1. Placez le dossier `MagixFiles` dans le répertoire `plugins/`.
+1. Placez le dossier `Magixfiles` dans le répertoire `plugins/`.
 2. Installez le plugin depuis l'administration.
 3. *Note : Pour exploiter la fonctionnalité "Fichiers Privés", les plugins `Magixaccount` (comptes clients) et `Magixcartpay` (moteur e-commerce) doivent être installés et actifs.*
 
@@ -53,7 +53,7 @@ Le widget générera automatiquement le lecteur audio ou les boutons de téléch
         <p>Merci pour votre achat ! Voici vos accès :</p>
     </div>
 
-    {* 2. Affiche UNIQUEMENT les fichiers MagixFiles cochés "Privé" *}
+    {* 2. Affiche UNIQUEMENT les fichiers Magixfiles cochés "Privé" *}
     {hook name="displayProductPrivateFiles" id_product=$productData.id|default:0}
 
 {else}
