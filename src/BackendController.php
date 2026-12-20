@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Plugins\MagixFiles\src;
+namespace Plugins\Magixfiles\src;
 
 /*
  * This file is part of MAGIX CMS.
@@ -10,7 +10,7 @@ namespace Plugins\MagixFiles\src;
  */
 
 use App\Backend\Controller\BaseController;
-use Plugins\MagixFiles\db\FilesDb;
+use Plugins\Magixfiles\db\FilesDb;
 use Magepattern\Component\HTTP\Request;
 use Magepattern\Component\Tool\SmartyTool;
 use Magepattern\Component\Tool\FormTool;
@@ -22,10 +22,11 @@ class BackendController extends BaseController
     public function run(): void
     {
         // 1. Définition des dossiers
-        $pluginDir = ROOT_DIR . 'plugins' . DS . 'MagixFiles' . DS;
+        $pluginDir = ROOT_DIR . 'plugins' . DS . 'Magixfiles' . DS;
 
         // 2. Enregistrement du dossier des templates
         SmartyTool::addTemplateDir('admin', $pluginDir . 'views' . DS . 'admin');
+
         // 3. Chargement du fichier de config avec le chemin ABSOLU
         // On récupère la langue actuelle (par défaut 'fr' si non définie)
         $locale = $_SESSION['locale'] ?? 'fr';
@@ -96,6 +97,7 @@ class BackendController extends BaseController
 
         $this->jsonResponse(false, 'Erreur lors de la mise à jour du fichier.');
     }
+
     // ==========================================
     // MÉTHODES DU WIDGET (AJAX)
     // ==========================================

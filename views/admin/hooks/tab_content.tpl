@@ -10,7 +10,7 @@
                 </div>
             </div>
 
-            {* VUE 2 : LE FORMULAIRE D'UPLOAD *}
+            {* VUE 2 : LE FORMULAIRE D'UPLOAD / ÉDITION (piloté par MagixForms.initUploadForms) *}
             <div id="mf_view_form" style="display: none;">
                 <div class="d-flex justify-content-between align-items-center mb-4 pb-3 border-bottom">
                     <h5 class="mb-0 text-primary" id="mf_form_title">
@@ -23,8 +23,18 @@
                     </div>
                 </div>
 
-                <form id="mf_form_element" enctype="multipart/form-data">
+                <form id="mf_form_element"
+                      class="upload_form"
+                      action="index.php?controller=Magixfiles&action=upload"
+                      method="post"
+                      enctype="multipart/form-data"
+                      data-max-size="200"
+                      data-upload-label="Envoi du fichier en cours..."
+                      data-processing-label="Sécurisation et enregistrement du fichier...">
+
                     <input type="hidden" id="mf_id_file_item" name="id_file_item" value="0">
+                    <input type="hidden" name="module_mf" value="{$mf_module}">
+                    <input type="hidden" name="id_module" value="{$mf_id_module}">
 
                     {* Champ Titre Optionnel *}
                     <div class="mb-4">
@@ -46,7 +56,7 @@
                         <label class="form-label fw-bold"><i class="bi bi-file-earmark-arrow-up me-2"></i>Fichier source</label>
                         <input class="form-control form-control-lg" type="file" name="file" id="mf_file_input" accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.ppt,.pptx,.odt,.ods,.zip,.mp3,.wav,.ogg">
                         <div class="form-text text-muted mt-2">
-                            Formats acceptés : PDF, Word (DOC/DOCX), Excel (XLS/XLSX/CSV), PowerPoint, ZIP, Audio (MP3, WAV, OGG).
+                            Formats acceptés : PDF, Word (DOC/DOCX), Excel (XLS/XLSX/CSV), PowerPoint, ZIP, Audio (MP3, WAV, OGG) — max. 200 Mo.
                         </div>
                     </div>
 
@@ -68,20 +78,26 @@
                             </div>
                         </div>
                     </div>
-                </form>
 
-                <hr class="my-4">
-                <div class="d-flex justify-content-end align-items-center">
-                    <div id="mf_loading_indicator" class="text-primary me-4 fw-bold" style="display: none;">
-                        <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-                        Upload et sécurisation du fichier en cours...
+                    {* Barre de progression gérée par MagixForms *}
+                    <div class="progress-container d-none mb-4">
+                        <div class="d-flex justify-content-between align-items-center mb-1 small fw-bold">
+                            <span class="progress-status text-primary"></span>
+                            <span class="progress-percentage">0%</span>
+                        </div>
+                        <div class="progress" style="height: 12px;">
+                            <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" role="progressbar" style="width: 0%;"></div>
+                        </div>
                     </div>
 
-                    <button type="button" class="btn btn-secondary me-2 px-4" id="mf_btn_cancel" onclick="mfApp.showList()">Annuler</button>
-                    <button type="button" class="btn btn-primary px-5" id="mf_btn_save" onclick="mfApp.save()">
-                        <i class="bi bi-cloud-upload me-2"></i> Transférer
-                    </button>
-                </div>
+                    <hr class="my-4">
+                    <div class="d-flex justify-content-end align-items-center">
+                        <button type="button" class="btn btn-secondary me-2 px-4" id="mf_btn_cancel" onclick="mfApp.showList()">Annuler</button>
+                        <button type="submit" class="btn btn-primary px-5" id="mf_btn_save">
+                            <i class="bi bi-cloud-upload me-2"></i> Transférer
+                        </button>
+                    </div>
+                </form>
             </div>
 
         </div>
@@ -92,34 +108,52 @@
     <script>
         {literal}
         document.addEventListener('DOMContentLoaded', function() {
+            const mfForm = document.getElementById('mf_form_element');
+            const fileInput = document.getElementById('mf_file_input');
+            const btnSave = document.getElementById('mf_btn_save');
+
             if (typeof MagixAjaxManager !== 'undefined') {
 
                 // Initialisation avec préfixe "mf" et suffixe "file_item"
                 window.mfApp = new MagixAjaxManager(
                     'magix-files-app',
                     'magix-files-tab',
-                    'MagixFiles',
+                    'Magixfiles',
                     'mf',
                     'file_item'
                 );
 
-                // Surcharge de addItem pour repasser en mode upload
+                // Mode Ajout (upload avec barre de progression)
                 const originalAddItem = window.mfApp.addItem.bind(window.mfApp);
                 window.mfApp.addItem = function() {
                     originalAddItem();
+
+                    if (mfForm) {
+                        mfForm.setAttribute('action', 'index.php?controller=Magixfiles&action=upload');
+                        const progressContainer = mfForm.querySelector('.progress-container');
+                        if (progressContainer) progressContainer.classList.add('d-none');
+                    }
+
                     document.getElementById('mf_id_file_item').value = '0';
-                    document.getElementById('mf_file_input').value = '';
                     document.getElementById('mf_file_title').value = '';
                     document.getElementById('mf_vis_private').checked = true;
 
+                    if (fileInput) {
+                        fileInput.disabled = false;
+                        fileInput.value = '';
+                    }
+                    if (btnSave) {
+                        btnSave.disabled = true;
+                        btnSave.classList.add('disabled');
+                        btnSave.innerHTML = '<i class="bi bi-cloud-upload me-2"></i> Transférer';
+                    }
+
                     document.getElementById('mf_file_upload_block').classList.remove('d-none');
                     document.getElementById('mf_current_file_info').classList.add('d-none');
-
                     document.getElementById('mf_form_title').innerHTML = '<i class="bi bi-cloud-arrow-up me-2"></i>Uploader un fichier (Document ou Audio)';
-                    document.getElementById('mf_btn_save').innerHTML = '<i class="bi bi-cloud-upload me-2"></i> Transférer';
                 };
 
-                // Édition des métadonnées (visibilité + titre) directement depuis l'objet JSON de ajax-table.tpl
+                // Mode Édition (métadonnées seules, sans exiger de fichier)
                 window.mfApp.editItem = function(item) {
                     if (!item || !item.id_file_item) {
                         MagixToast.error("Impossible de récupérer les données du fichier.");
@@ -127,6 +161,12 @@
                     }
 
                     originalAddItem();
+
+                    if (mfForm) {
+                        mfForm.setAttribute('action', 'index.php?controller=Magixfiles&action=update');
+                        const progressContainer = mfForm.querySelector('.progress-container');
+                        if (progressContainer) progressContainer.classList.add('d-none');
+                    }
 
                     document.getElementById('mf_id_file_item').value = item.id_file_item;
                     document.getElementById('mf_file_title').value = item.title_file || '';
@@ -137,77 +177,34 @@
                         visRadio.checked = true;
                     }
 
+                    if (fileInput) {
+                        fileInput.value = '';
+                        fileInput.disabled = true;
+                    }
+                    if (btnSave) {
+                        btnSave.disabled = false;
+                        btnSave.classList.remove('disabled');
+                        btnSave.innerHTML = '<i class="bi bi-save me-2"></i> Enregistrer';
+                    }
+
                     document.getElementById('mf_file_upload_block').classList.add('d-none');
                     document.getElementById('mf_current_file_name').textContent = item.file_name || '';
                     document.getElementById('mf_current_file_info').classList.remove('d-none');
-
                     document.getElementById('mf_form_title').innerHTML = '<i class="bi bi-pencil-square me-2"></i>Modifier le fichier';
-                    document.getElementById('mf_btn_save').innerHTML = '<i class="bi bi-save me-2"></i> Enregistrer';
                 };
+            }
 
-                // Surcharge de save() pour gérer à la fois l'upload et la mise à jour
-                window.mfApp.save = function() {
-                    const formElement = document.getElementById('mf_form_element');
-                    const fileInput = document.getElementById('mf_file_input');
-                    const idFile = parseInt(document.getElementById('mf_id_file_item').value, 10) || 0;
-                    const isEdit = idFile > 0;
-
-                    if (!isEdit) {
-                        if (!fileInput.files.length) {
-                            MagixToast.error("Veuillez sélectionner un fichier à transférer.");
-                            return;
-                        }
-
-                        // Vérification stricte du poids du fichier côté client (200 Mo)
-                        const maxFileSize = 200 * 1024 * 1024;
-                        if (fileInput.files[0].size > maxFileSize) {
-                            MagixToast.error("Le fichier est trop volumineux. La limite est de 200 Mo.");
-                            fileInput.value = '';
-                            return;
-                        }
+            // Réaction au succès (upload ou update) émis par MagixForms
+            if (mfForm) {
+                mfForm.addEventListener('magix:uploadSuccess', function() {
+                    if (window.mfApp) {
+                        const isEdit = fileInput && fileInput.disabled;
+                        setTimeout(() => {
+                            window.mfApp.showList();
+                            window.mfApp.loadList();
+                        }, isEdit ? 250 : 800);
                     }
-
-                    const btnSave = document.getElementById('mf_btn_save');
-                    const btnCancel = document.getElementById('mf_btn_cancel');
-                    const loader = document.getElementById('mf_loading_indicator');
-
-                    btnSave.disabled = true;
-                    btnCancel.disabled = true;
-                    loader.style.display = 'block';
-
-                    const formData = new FormData(formElement);
-                    const tokenInput = document.getElementById('mf_hashtoken');
-
-                    formData.append('hashtoken', tokenInput.value);
-                    formData.append('module_mf', this.container.dataset.module);
-                    formData.append('id_module', this.container.dataset.id);
-
-                    const endpoint = isEdit ? 'update' : 'upload';
-
-                    fetch(`index.php?controller=${this.controllerName}&action=${endpoint}`, {
-                        method: 'POST',
-                        body: formData
-                    })
-                        .then(res => res.json())
-                        .then(data => {
-                            if (data.status || data.success) {
-                                MagixToast.success(data.message || (isEdit ? 'Fichier mis à jour avec succès.' : 'Fichier uploadé avec succès.'));
-                                this.showList();
-                                this.loadList();
-                            } else {
-                                MagixToast.error(data.message || 'Erreur lors de la sauvegarde.');
-                            }
-                        })
-                        .catch(() => {
-                            MagixToast.error("Une erreur réseau est survenue lors de l'opération.");
-                        })
-                        .finally(() => {
-                            btnSave.disabled = false;
-                            btnCancel.disabled = false;
-                            loader.style.display = 'none';
-                            fileInput.value = '';
-                        });
-                };
+                });
             }
         });
         {/literal}

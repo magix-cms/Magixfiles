@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Plugins\MagixFiles\db;
+namespace Plugins\Magixfiles\db;
 
 /*
  * This file is part of MAGIX CMS.

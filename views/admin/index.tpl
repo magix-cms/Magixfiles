@@ -5,12 +5,12 @@
  *}
 {extends file="layout.tpl"}
 
-{block name='head:title'}MagixFiles - Gestionnaire de fichiers{/block}
+{block name='head:title'}Magixfiles - Gestionnaire de fichiers{/block}
 
 {block name='article'}
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h1 class="h3 mb-0 text-gray-800">
-            <i class="bi bi-paperclip me-2 text-primary"></i> Plugin MagixFiles
+            <i class="bi bi-paperclip me-2 text-primary"></i> Plugin Magixfiles
         </h1>
     </div>
 

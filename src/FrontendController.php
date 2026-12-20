@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Plugins\MagixFiles\src;
+namespace Plugins\Magixfiles\src;
 
 /*
  * This file is part of MAGIX CMS.
@@ -10,7 +10,7 @@ namespace Plugins\MagixFiles\src;
  */
 
 use App\Frontend\Controller\BaseController;
-use Plugins\MagixFiles\db\FilesFrontDb;
+use Plugins\Magixfiles\db\FilesFrontDb;
 use Magepattern\Component\Tool\SmartyTool;
 use Magepattern\Component\HTTP\Session;
 use App\Component\Db\PluginDb;
@@ -18,6 +18,7 @@ use App\Component\Db\PluginDb;
 class FrontendController extends BaseController
 {
     private static array $targetsCache = [];
+    private static ?array $sessionIdentity = null;
 
     /**
      * Contrôleur de téléchargement et streaming sécurisé (/fr/magixfiles/?action=download&id=X)
@@ -51,7 +52,8 @@ class FrontendController extends BaseController
             $this->denyAccess('Le fichier physique est introuvable sur le serveur.');
         }
 
-        if ($action !== 'stream') {
+        // Ne comptabilise pas le streaming ni les téléchargements effectués par un administrateur
+        if ($action !== 'stream' && !self::getSessionIdentity()['is_admin']) {
             $db->incrementDownloadCount($idFile);
         }
 
@@ -59,18 +61,22 @@ class FrontendController extends BaseController
     }
 
     /**
-     * Vérifie si l'utilisateur connecté possède le produit via Magixcartpay
-     * et libère immédiatement le verrou de session PHP pour ne pas bloquer la navigation.
+     * Lit une seule fois l'identité front/admin en session et libère immédiatement le verrou PHP.
+     *
+     * @return array{id_account: int, is_admin: bool}
      */
-    /**
-     * Vérifie si l'utilisateur connecté possède le produit via Magixcartpay
-     * et libère immédiatement le verrou de session PHP pour ne pas bloquer la navigation.
-     */
-    public static function userHasAccessToPrivateItem(string $itemType, int $itemId): bool
+    private static function getSessionIdentity(): array
     {
+        if (self::$sessionIdentity !== null) {
+            return self::$sessionIdentity;
+        }
+
         $session = new Session(true, 'magix_sess_id');
         $session->start();
+
         $idAccount = (int)$session->get('id_account');
+        $idAdmin   = (int)$session->get('id_admin');
+        $keyAdmin  = (string)($session->get('keyuniqid_admin') ?? '');
 
         // IMPORTANT : On libère immédiatement le verrou de session PHP
         // pour éviter que le streaming MP3 ne bloque les autres clics du client
@@ -78,15 +84,36 @@ class FrontendController extends BaseController
             session_write_close();
         }
 
+        self::$sessionIdentity = [
+            'id_account' => $idAccount,
+            'is_admin'   => ($idAdmin > 0 && $keyAdmin !== ''),
+        ];
+
+        return self::$sessionIdentity;
+    }
+
+    /**
+     * Vérifie si l'utilisateur connecté possède le produit via Magixcartpay
+     * ou est un administrateur connecté au back-office.
+     */
+    public static function userHasAccessToPrivateItem(string $itemType, int $itemId): bool
+    {
+        $identity = self::getSessionIdentity();
+
+        // Accès autorisé pour un administrateur connecté au back-office
+        if ($identity['is_admin']) {
+            return true;
+        }
+
         // Si l'utilisateur n'est pas connecté, accès refusé d'office
-        if ($idAccount <= 0) {
+        if ($identity['id_account'] <= 0) {
             return false;
         }
 
         // Vérification de l'achat si le module Magixcartpay est installé et que c'est un produit
         if ($itemType === 'product' && class_exists('\Plugins\Magixcartpay\db\MagixcartpayFrontDb')) {
             $cartDb = new \Plugins\Magixcartpay\db\MagixcartpayFrontDb();
-            return $cartDb->hasPurchasedProduct($idAccount, $itemId);
+            return $cartDb->hasPurchasedProduct($identity['id_account'], $itemId);
         }
 
         // CORRECTION DE SÉCURITÉ (F1) : Fail-Closed
@@ -94,6 +121,7 @@ class FrontendController extends BaseController
         // on refuse l'accès par défaut pour éviter de distribuer des fichiers privés gratuitement.
         return false;
     }
+
 
     /**
      * Sert un fichier en téléchargement ou en streaming audio optimisé (Support HTTP 206 Range + Chunks)
@@ -188,7 +216,7 @@ class FrontendController extends BaseController
     {
         if (empty(self::$targetsCache)) {
             $pluginDb = new PluginDb();
-            self::$targetsCache = $pluginDb->getPluginTargets('MagixFiles');
+            self::$targetsCache = $pluginDb->getPluginTargets('Magixfiles');
         }
 
         if (empty(self::$targetsCache)) return '';
@@ -227,7 +255,7 @@ class FrontendController extends BaseController
     {
         if (empty(self::$targetsCache)) {
             $pluginDb = new PluginDb();
-            self::$targetsCache = $pluginDb->getPluginTargets('MagixFiles');
+            self::$targetsCache = $pluginDb->getPluginTargets('Magixfiles');
         }
 
         if (empty(self::$targetsCache['product'])) return '';
@@ -257,7 +285,7 @@ class FrontendController extends BaseController
 
             if (empty($items)) return '';
 
-            $template = ROOT_DIR . 'plugins' . DS . 'MagixFiles' . DS . 'views' . DS . 'front' . DS . 'widget.tpl';
+            $template = ROOT_DIR . 'plugins' . DS . 'Magixfiles' . DS . 'views' . DS . 'front' . DS . 'widget.tpl';
             if (!file_exists($template)) return '';
 
             $baseUrl = rtrim((string)($view->getTemplateVars('site_url') ?: $view->getTemplateVars('base_url')), '/');

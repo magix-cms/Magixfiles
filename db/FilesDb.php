@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Plugins\MagixFiles\db;
+namespace Plugins\Magixfiles\db;
 
 /*
  * This file is part of MAGIX CMS.
@@ -93,6 +93,7 @@ class FilesDb extends BaseDb
         $qb->delete('mc_files_item')->where('id_file_item = :id', ['id' => $idFile]);
         return $this->executeDelete($qb);
     }
+
     /**
      * Met à jour les métadonnées d'un fichier (titre, visibilité).
      */
