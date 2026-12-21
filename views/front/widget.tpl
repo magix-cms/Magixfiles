@@ -25,11 +25,11 @@
                             <div class="d-flex align-items-center gap-3">
                                 {if in_array($file.file_ext, ['mp3', 'wav', 'ogg'])}
                                     <audio controls preload="none" {if $mf_widget_data.visibility == 'private'}controlsList="nodownload"{/if} style="height: 36px;">
-                                        <source src="{$mf_widget_data.action_url}?action=stream&id={$file.id_file_item}" type="audio/mpeg">
+                                        <source src="{$mf_widget_data.action_url}?action=stream&id={$file.id_file_item}{$file.token_query|default:''}" type="audio/mpeg">
                                     </audio>
                                 {/if}
 
-                                <a href="{$mf_widget_data.action_url}?action=download&id={$file.id_file_item}" class="btn btn-sm {if $mf_widget_data.visibility == 'private'}btn-primary{else}btn-outline-primary{/if} fw-bold">
+                                <a href="{$mf_widget_data.action_url}?action=download&id={$file.id_file_item}{$file.token_query|default:''}" class="btn btn-sm {if $mf_widget_data.visibility == 'private'}btn-primary{else}btn-outline-primary{/if} fw-bold">
                                     <i class="bi bi-download me-1"></i> {#download#}
                                 </a>
                             </div>

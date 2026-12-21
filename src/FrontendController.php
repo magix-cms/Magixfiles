@@ -17,11 +17,13 @@ use App\Component\Db\PluginDb;
 
 class FrontendController extends BaseController
 {
+    private const TOKEN_TTL = 7200; // Validité du lien signé : 2 heures
+
     private static array $targetsCache = [];
     private static ?array $sessionIdentity = null;
 
     /**
-     * Contrôleur de téléchargement et streaming sécurisé (/fr/magixfiles/?action=download&id=X)
+     * Contrôleur de téléchargement et streaming sécurisé (/fr/magixfiles?action=download&id=X)
      */
     public function run(): void
     {
@@ -39,10 +41,35 @@ class FrontendController extends BaseController
             $this->denyAccess('Ce fichier n\'est pas disponible.');
         }
 
+        $identity = self::getSessionIdentity();
+        $isAdminRequest = $identity['is_admin'];
+
         // Vérification stricte d'accès si le fichier est privé
         if ($file['visibility_file'] === 'private') {
-            if (!self::userHasAccessToPrivateItem($file['item_type'], (int)$file['item_id'])) {
-                $this->denyAccess('Accès réservé aux clients ayant acquis ce contenu.');
+            $hasAccess = self::userHasAccessToPrivateItem($file['item_type'], (int)$file['item_id']);
+
+            // Secours mobile (DownloadManager Android, WebView, lecteur audio iOS, session expirée) :
+            // validation par token HMAC signé + revérification de l'achat en base de données
+            if (!$hasAccess) {
+                $tokenStatus = self::validateSignedToken($idFile, $file['item_type'], (int)$file['item_id']);
+                if ($tokenStatus === 'admin') {
+                    $hasAccess = true;
+                    $isAdminRequest = true;
+                } elseif ($tokenStatus === 'client') {
+                    $hasAccess = true;
+                } else {
+                    $this->logAccessFailure($idFile, $identity, $tokenStatus);
+
+                    // Si le client n'a simplement plus de session active, redirection vers la connexion
+                    // au lieu d'un 403 brutal (sauf en streaming audio)
+                    if ($identity['id_account'] <= 0 && $action !== 'stream') {
+                        $iso = strtolower((string)($this->currentLang['iso_lang'] ?? 'fr'));
+                        header('Location: /' . $iso . '/magixaccount/login?expired=1');
+                        exit;
+                    }
+
+                    $this->denyAccess('Accès réservé aux clients ayant acquis ce contenu.');
+                }
             }
         }
 
@@ -53,7 +80,7 @@ class FrontendController extends BaseController
         }
 
         // Ne comptabilise pas le streaming ni les téléchargements effectués par un administrateur
-        if ($action !== 'stream' && !self::getSessionIdentity()['is_admin']) {
+        if ($action !== 'stream' && !$isAdminRequest) {
             $db->incrementDownloadCount($idFile);
         }
 
@@ -78,8 +105,6 @@ class FrontendController extends BaseController
         $idAdmin   = (int)$session->get('id_admin');
         $keyAdmin  = (string)($session->get('keyuniqid_admin') ?? '');
 
-        // IMPORTANT : On libère immédiatement le verrou de session PHP
-        // pour éviter que le streaming MP3 ne bloque les autres clics du client
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_write_close();
         }
@@ -100,28 +125,108 @@ class FrontendController extends BaseController
     {
         $identity = self::getSessionIdentity();
 
-        // Accès autorisé pour un administrateur connecté au back-office
         if ($identity['is_admin']) {
             return true;
         }
 
-        // Si l'utilisateur n'est pas connecté, accès refusé d'office
         if ($identity['id_account'] <= 0) {
             return false;
         }
 
-        // Vérification de l'achat si le module Magixcartpay est installé et que c'est un produit
         if ($itemType === 'product' && class_exists('\Plugins\Magixcartpay\db\MagixcartpayFrontDb')) {
             $cartDb = new \Plugins\Magixcartpay\db\MagixcartpayFrontDb();
             return $cartDb->hasPurchasedProduct($identity['id_account'], $itemId);
         }
 
-        // CORRECTION DE SÉCURITÉ (F1) : Fail-Closed
-        // Si on arrive ici (ex: Magixcartpay non installé ou type != product),
-        // on refuse l'accès par défaut pour éviter de distribuer des fichiers privés gratuitement.
         return false;
     }
 
+    /**
+     * Clé secrète serveur pour signer les liens privés temporaires.
+     * Recommandé : définir une constante MAGIXFILES_SECRET dédiée dans la configuration du site.
+     */
+    private static function getDownloadSecret(): string
+    {
+        if (defined('MAGIXFILES_SECRET') && MAGIXFILES_SECRET !== '') {
+            return (string)MAGIXFILES_SECRET;
+        }
+
+        $entropy = ROOT_DIR . '|' . __FILE__;
+        foreach (['MP_DBPASSWORD', 'M_DBPASS', 'DB_PASS', 'DB_PASSWORD'] as $const) {
+            if (defined($const)) {
+                $entropy .= '|' . (string)constant($const);
+            }
+        }
+
+        return hash('sha256', 'magixfiles_hmac_v1|' . $entropy);
+    }
+
+    /**
+     * Génère les paramètres signés (&uid=...&exp=...&sig=...) pour un fichier privé
+     */
+    private static function buildSignedQuery(int $idFile, int $uid, int $ttl = self::TOKEN_TTL): string
+    {
+        $exp = time() + $ttl;
+        $payload = $idFile . '|' . $uid . '|' . $exp;
+        $sig = hash_hmac('sha256', $payload, self::getDownloadSecret());
+
+        return '&uid=' . $uid . '&exp=' . $exp . '&sig=' . $sig;
+    }
+
+    /**
+     * Valide un lien signé HMAC et revérifie l'achat en base de données.
+     *
+     * @return string 'admin'|'client'|'no_token'|'expired'|'invalid_sig'|'not_purchased'
+     */
+    private static function validateSignedToken(int $idFile, string $itemType, int $itemId): string
+    {
+        $uid = isset($_GET['uid']) ? (int)$_GET['uid'] : 0;
+        $exp = isset($_GET['exp']) ? (int)$_GET['exp'] : 0;
+        $sig = isset($_GET['sig']) ? (string)$_GET['sig'] : '';
+
+        if ($uid === 0 || $exp <= 0 || $sig === '') {
+            return 'no_token';
+        }
+
+        if ($exp < time()) {
+            return 'expired';
+        }
+
+        $expected = hash_hmac('sha256', $idFile . '|' . $uid . '|' . $exp, self::getDownloadSecret());
+        if (!hash_equals($expected, $sig)) {
+            return 'invalid_sig';
+        }
+
+        // Marqueur administrateur signé
+        if ($uid === -1) {
+            return 'admin';
+        }
+
+        // Client : on revérifie l'achat en base (couvre aussi une commande annulée après coup)
+        if ($uid > 0 && $itemType === 'product' && class_exists('\Plugins\Magixcartpay\db\MagixcartpayFrontDb')) {
+            $cartDb = new \Plugins\Magixcartpay\db\MagixcartpayFrontDb();
+            if ($cartDb->hasPurchasedProduct($uid, $itemId)) {
+                return 'client';
+            }
+        }
+
+        return 'not_purchased';
+    }
+
+    private function logAccessFailure(int $idFile, array $identity, string $tokenStatus): void
+    {
+        $ua = substr((string)($_SERVER['HTTP_USER_AGENT'] ?? 'unknown'), 0, 180);
+        $host = (string)($_SERVER['HTTP_HOST'] ?? 'unknown');
+        error_log(sprintf(
+            '[Magixfiles] Refus téléchargement file=%d id_account=%d is_admin=%d token=%s host=%s ua="%s"',
+            $idFile,
+            (int)$identity['id_account'],
+            $identity['is_admin'] ? 1 : 0,
+            $tokenStatus,
+            $host,
+            $ua
+        ));
+    }
 
     /**
      * Sert un fichier en téléchargement ou en streaming audio optimisé (Support HTTP 206 Range + Chunks)
@@ -152,7 +257,6 @@ class FrontendController extends BaseController
         $start = 0;
         $end = $fileSize - 1;
 
-        // Gestion du HTTP_RANGE pour l'avance rapide du lecteur audio MP3 (requis par Safari/iOS et Chrome)
         if ($inlineStream && isset($_SERVER['HTTP_RANGE']) && preg_match('/bytes=(\d+)-(\d*)/', $_SERVER['HTTP_RANGE'], $matches)) {
             $start = (int)$matches[1];
             if ($matches[2] !== '') {
@@ -183,7 +287,6 @@ class FrontendController extends BaseController
             fseek($fp, $start);
         }
 
-        // Lecture par paquets de 8 Ko pour ne jamais saturer la mémoire RAM de PHP
         $chunkSize = 8192;
         $bytesRemaining = $length;
 
@@ -288,10 +391,27 @@ class FrontendController extends BaseController
             $template = ROOT_DIR . 'plugins' . DS . 'Magixfiles' . DS . 'views' . DS . 'front' . DS . 'widget.tpl';
             if (!file_exists($template)) return '';
 
-            $baseUrl = rtrim((string)($view->getTemplateVars('site_url') ?: $view->getTemplateVars('base_url')), '/');
-            $actionBaseUrl = $baseUrl . '/' . $iso . '/magixfiles';
+            // URL relative : reste toujours sur le même domaine (www ou non) et protocole que la session
+            $actionBaseUrl = '/' . $iso . '/magixfiles';
 
-            // 1. Assignation des variables à Smarty
+            // En mode privé, on signe chaque lien avec un token temporaire lié à l'utilisateur courant
+            if ($visibility === 'private') {
+                $identity = self::getSessionIdentity();
+                $uid = $identity['is_admin'] ? -1 : $identity['id_account'];
+
+                foreach ($items as &$item) {
+                    $item['token_query'] = ($uid !== 0)
+                        ? self::buildSignedQuery((int)$item['id_file_item'], $uid)
+                        : '';
+                }
+                unset($item);
+            } else {
+                foreach ($items as &$item) {
+                    $item['token_query'] = '';
+                }
+                unset($item);
+            }
+
             $view->assign('mf_widget_data', [
                 'module'     => $module,
                 'visibility' => $visibility,
@@ -299,14 +419,20 @@ class FrontendController extends BaseController
                 'action_url' => $actionBaseUrl
             ]);
 
-            // 2. Cache ID distinct entre public et privé
-            $cacheId = 'magixfiles_' . $visibility . '_' . $module . '_' . $id . '_' . $idLang;
+            // JAMAIS de cache Smarty pour les fichiers privés (chaque client reçoit ses propres tokens)
+            if ($visibility === 'private') {
+                $oldCaching = $view->caching;
+                $view->caching = 0;
+                $html = $view->fetch($template);
+                $view->caching = $oldCaching;
+                return $html;
+            }
 
-            // 3. Rendu avec l'identifiant de cache
+            $cacheId = 'magixfiles_' . $visibility . '_' . $module . '_' . $id . '_' . $idLang;
             return $view->fetch($template, $cacheId);
 
         } catch (\Throwable $e) {
-            return "";
+            return '';
         }
     }
 }
